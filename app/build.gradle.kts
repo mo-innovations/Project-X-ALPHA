@@ -21,7 +21,6 @@ android {
     versionName = "1.0.$runNumber"
 
     val envGithubRepo = System.getenv("GITHUB_REPOSITORY")?.trim()?.takeIf { it.isNotBlank() }
-      ?: providers.gradleProperty("GITHUB_REPO").orNull?.trim()?.takeIf { it.isNotBlank() }
     val gitRemoteRepo = if (envGithubRepo == null) {
       runCatching {
         val rawRemote = providers.exec {
@@ -35,7 +34,10 @@ android {
           ?.getOrNull(1)
       }.getOrNull()
     } else null
-    val resolvedGithubRepo = (envGithubRepo ?: gitRemoteRepo ?: "")
+    val propGithubRepo = if (envGithubRepo == null && gitRemoteRepo == null) {
+      providers.gradleProperty("GITHUB_REPO").orNull?.trim()?.takeIf { it.isNotBlank() }
+    } else null
+    val resolvedGithubRepo = (envGithubRepo ?: gitRemoteRepo ?: propGithubRepo ?: "")
       .replace("\"", "")
       .trim()
     buildConfigField("String", "GITHUB_REPO", "\"$resolvedGithubRepo\"")
