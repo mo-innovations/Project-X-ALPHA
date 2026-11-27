@@ -28,8 +28,8 @@ sealed interface UpdateCheckResult {
 }
 
 object AppUpdater {
-    private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/mo-innovations/Project-X-BETA/releases?per_page=1"
+    private val latestReleaseUrl: String
+        get() = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases?per_page=1"
     private const val UPDATES_SUBDIR = "updates"
     private const val UPDATE_APK_NAME = "projectx-update.apk"
 
@@ -47,7 +47,7 @@ object AppUpdater {
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder()
-                .url(LATEST_RELEASE_URL)
+                .url(latestReleaseUrl)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "Project-X-Android")
                 .get()
@@ -56,7 +56,7 @@ object AppUpdater {
             httpClient.newCall(request).execute().use { response ->
                 if (response.code == 404) {
                     return@runCatching UpdateCheckResult.Error(
-                        "Repository not reachable (404) — ensure Project-X-BETA is Public and has a published Release"
+                        "Repository not reachable (404) — ensure ${BuildConfig.GITHUB_REPO} is Public and has a published Release"
                     )
                 }
                 if (!response.isSuccessful) {

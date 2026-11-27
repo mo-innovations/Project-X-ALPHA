@@ -20,6 +20,24 @@ android {
     versionCode = 100 + runNumber
     versionName = "1.0.$runNumber"
 
+    val envGithubRepo = System.getenv("GITHUB_REPOSITORY")?.trim()?.takeIf { it.isNotBlank() }
+    val gitRemoteRepo = if (envGithubRepo == null) {
+      runCatching {
+        val rawRemote = providers.exec {
+          commandLine("git", "config", "--get", "remote.origin.url")
+          isIgnoreExitValue = true
+        }.standardOutput.asText.get().trim()
+        Regex("""(?:github\.com[:/])([^/\s]+/[^/\s]+?)(?:\.git)?/?$""")
+          .find(rawRemote)
+          ?.groupValues
+          ?.getOrNull(1)
+      }.getOrNull()
+    } else null
+    val resolvedGithubRepo = (envGithubRepo ?: gitRemoteRepo ?: "mo-innovations/Project-X-BETA")
+      .replace("\"", "")
+      .trim()
+    buildConfigField("String", "GITHUB_REPO", "\"$resolvedGithubRepo\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

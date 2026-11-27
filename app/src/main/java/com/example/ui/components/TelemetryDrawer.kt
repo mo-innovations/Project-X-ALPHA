@@ -256,6 +256,15 @@ private fun AppUpdatesRow() {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    text = BuildConfig.GITHUB_REPO,
+                    color = TextMuted,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("app_updates_repo_label")
+                )
             }
 
             if (phase == UpdateUiPhase.READY_TO_INSTALL && downloadedApk != null) {
@@ -283,7 +292,7 @@ private fun AppUpdatesRow() {
                     onClick = {
                         if (phase == UpdateUiPhase.CHECKING || phase == UpdateUiPhase.DOWNLOADING) return@OutlinedButton
                         phase = UpdateUiPhase.CHECKING
-                        statusText = "Checking mo-innovations/Project-X-BETA..."
+                        statusText = "Checking ${BuildConfig.GITHUB_REPO}..."
                         downloadProgress = 0f
                         downloadedApk = null
                         scope.launch {
