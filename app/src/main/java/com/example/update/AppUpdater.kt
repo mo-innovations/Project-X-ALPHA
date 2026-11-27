@@ -28,8 +28,6 @@ sealed interface UpdateCheckResult {
 }
 
 object AppUpdater {
-    private val latestReleaseUrl: String
-        get() = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases?per_page=1"
     private const val UPDATES_SUBDIR = "updates"
     private const val UPDATE_APK_NAME = "projectx-update.apk"
 
@@ -42,12 +40,25 @@ object AppUpdater {
             .build()
     }
 
+    internal fun buildReleasesUrl(repoSlug: String = BuildConfig.GITHUB_REPO): String? {
+        val cleanRepo = repoSlug.trim()
+        if (cleanRepo.isBlank() || !cleanRepo.contains("/")) return null
+        return "https://api.github.com/repos/$cleanRepo/releases?per_page=1"
+    }
+
     suspend fun checkForUpdates(
-        currentVersion: String = BuildConfig.VERSION_NAME
+        currentVersion: String = BuildConfig.VERSION_NAME,
+        repoSlug: String = BuildConfig.GITHUB_REPO
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        val cleanRepo = repoSlug.trim()
+        val url = buildReleasesUrl(cleanRepo)
+            ?: return@withContext UpdateCheckResult.Error(
+                "No GitHub repository linked to this build — push & build in GitHub Actions to track your repo."
+            )
+
         runCatching {
             val request = Request.Builder()
-                .url(latestReleaseUrl)
+                .url(url)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "Project-X-Android")
                 .get()
@@ -56,7 +67,7 @@ object AppUpdater {
             httpClient.newCall(request).execute().use { response ->
                 if (response.code == 404) {
                     return@runCatching UpdateCheckResult.Error(
-                        "Repository not reachable (404) — ensure ${BuildConfig.GITHUB_REPO} is Public and has a published Release"
+                        "Repository not reachable (404) — ensure $cleanRepo is Public and has a published Release"
                     )
                 }
                 if (!response.isSuccessful) {

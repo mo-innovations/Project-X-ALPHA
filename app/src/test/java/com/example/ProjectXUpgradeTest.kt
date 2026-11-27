@@ -26,6 +26,16 @@ class ProjectXUpgradeTest {
     }
 
     @Test
+    fun `app updater targets provided repo slug and does not fall back when blank`() {
+        assertEquals(
+            "https://api.github.com/repos/mo-innovations/Project-X-ALPHA/releases?per_page=1",
+            AppUpdater.buildReleasesUrl("mo-innovations/Project-X-ALPHA")
+        )
+        assertNull(AppUpdater.buildReleasesUrl(""))
+        assertNull(AppUpdater.buildReleasesUrl("   "))
+    }
+
+    @Test
     fun `video frame pacer enforces 30 and 45 fps caps on 60 fps bursts`() {
         val pacer30 = VideoFramePacer()
         val interval60Ns = 16_666_667L

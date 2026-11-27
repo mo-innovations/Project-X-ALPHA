@@ -257,7 +257,7 @@ private fun AppUpdatesRow() {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = BuildConfig.GITHUB_REPO,
+                    text = BuildConfig.GITHUB_REPO.ifBlank { "No GitHub repo linked (local build)" },
                     color = TextMuted,
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 10.sp,
@@ -292,7 +292,11 @@ private fun AppUpdatesRow() {
                     onClick = {
                         if (phase == UpdateUiPhase.CHECKING || phase == UpdateUiPhase.DOWNLOADING) return@OutlinedButton
                         phase = UpdateUiPhase.CHECKING
-                        statusText = "Checking ${BuildConfig.GITHUB_REPO}..."
+                        statusText = if (BuildConfig.GITHUB_REPO.isNotBlank()) {
+                            "Checking ${BuildConfig.GITHUB_REPO}..."
+                        } else {
+                            "Checking repository..."
+                        }
                         downloadProgress = 0f
                         downloadedApk = null
                         scope.launch {
