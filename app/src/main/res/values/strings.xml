@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Project X</string>
-    <string name="app_version">v1.1.0</string>
     <string name="hero_title">Stream Console</string>
     <string name="cd_start_stream">Start xHome WebRTC stream</string>
     <string name="cd_disconnect_stream">Disconnect active stream</string>

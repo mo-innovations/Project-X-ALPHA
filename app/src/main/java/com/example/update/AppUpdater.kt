@@ -2,6 +2,8 @@ package com.example.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,18 @@ sealed interface UpdateCheckResult {
 object AppUpdater {
     private const val UPDATES_SUBDIR = "updates"
     private const val UPDATE_APK_NAME = "projectx-update.apk"
+    private const val PREFS_NAME = "projectx_updater_prefs"
+    private const val KEY_PENDING_VERSION = "pending_version"
+    private const val KEY_PENDING_PREV_UPDATE_TIME = "pending_prev_update_time"
+    private const val KEY_PENDING_PREV_VERSION_CODE = "pending_prev_version_code"
+    private const val KEY_CONFIRMED_VERSION = "confirmed_version"
+    private const val KEY_CONFIRMED_UPDATE_TIME = "confirmed_update_time"
+
+    private data class InstalledPackageSnapshot(
+        val versionName: String,
+        val versionCode: Long,
+        val lastUpdateTime: Long
+    )
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -145,10 +159,11 @@ object AppUpdater {
             val tempFile = File(updatesDir, "$UPDATE_APK_NAME.tmp")
             if (tempFile.exists()) tempFile.delete()
 
+            val installedVersion = getInstalledVersion(context)
             val request = Request.Builder()
                 .url(release.apkDownloadUrl)
                 .header("Accept", "application/octet-stream")
-                .header("User-Agent", "Project-X-Android/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "Project-X-Android/$installedVersion")
                 .get()
                 .build()
 
@@ -197,8 +212,103 @@ object AppUpdater {
         }
     }
 
-    fun installUpdate(context: Context, apkFile: File): Result<Unit> = runCatching {
+    fun getInstalledVersion(context: Context): String {
+        val snapshot = readInstalledPackage(context)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        val pendingVersion = prefs.getString(KEY_PENDING_VERSION, null)?.let(::normalizeVersion)?.takeIf { it.isNotBlank() }
+        val pendingPrevUpdateTime = prefs.getLong(KEY_PENDING_PREV_UPDATE_TIME, -1L)
+        val pendingPrevVersionCode = prefs.getLong(KEY_PENDING_PREV_VERSION_CODE, -1L)
+
+        var confirmedVersion = prefs.getString(KEY_CONFIRMED_VERSION, null)?.let(::normalizeVersion)?.takeIf { it.isNotBlank() }
+        val confirmedUpdateTime = prefs.getLong(KEY_CONFIRMED_UPDATE_TIME, -1L)
+
+        val pendingWasInstalled = pendingVersion != null && (
+            (snapshot.lastUpdateTime > 0L && pendingPrevUpdateTime >= 0L && snapshot.lastUpdateTime > pendingPrevUpdateTime) ||
+                (pendingPrevVersionCode >= 0L && snapshot.versionCode > pendingPrevVersionCode)
+            )
+
+        if (pendingWasInstalled && pendingVersion != null) {
+            val promoted = resolveEffectiveVersion(snapshot.versionName, pendingVersion)
+            prefs.edit()
+                .remove(KEY_PENDING_VERSION)
+                .remove(KEY_PENDING_PREV_UPDATE_TIME)
+                .remove(KEY_PENDING_PREV_VERSION_CODE)
+                .putString(KEY_CONFIRMED_VERSION, promoted)
+                .putLong(KEY_CONFIRMED_UPDATE_TIME, snapshot.lastUpdateTime)
+                .apply()
+            confirmedVersion = promoted
+        } else if (confirmedUpdateTime > 0L && snapshot.lastUpdateTime > confirmedUpdateTime) {
+            // An external install happened after the previous in-app update; prefer the new package's version.
+            prefs.edit()
+                .remove(KEY_CONFIRMED_VERSION)
+                .remove(KEY_CONFIRMED_UPDATE_TIME)
+                .apply()
+            confirmedVersion = null
+        }
+
+        if (confirmedVersion != null && !isNewerVersion(confirmedVersion, snapshot.versionName)) {
+            prefs.edit()
+                .remove(KEY_CONFIRMED_VERSION)
+                .remove(KEY_CONFIRMED_UPDATE_TIME)
+                .apply()
+            confirmedVersion = null
+        }
+
+        return resolveEffectiveVersion(snapshot.versionName, confirmedVersion)
+    }
+
+    internal fun recordPendingUpdate(context: Context, releaseVersion: String) {
+        val cleanVersion = normalizeVersion(releaseVersion)
+        if (cleanVersion.isBlank()) return
+        val snapshot = readInstalledPackage(context)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PENDING_VERSION, cleanVersion)
+            .putLong(KEY_PENDING_PREV_UPDATE_TIME, snapshot.lastUpdateTime)
+            .putLong(KEY_PENDING_PREV_VERSION_CODE, snapshot.versionCode)
+            .commit()
+    }
+
+    private fun readInstalledPackage(context: Context): InstalledPackageSnapshot {
+        val fallbackVersion = normalizeVersion(BuildConfig.VERSION_NAME).ifBlank { "1.0.1" }
+        return runCatching {
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            val pkgVersion = pkgInfo.versionName
+                ?.let(::normalizeVersion)
+                ?.takeIf { it.isNotBlank() }
+                ?: fallbackVersion
+            InstalledPackageSnapshot(
+                versionName = pkgVersion,
+                versionCode = pkgInfo.longVersionCode,
+                lastUpdateTime = pkgInfo.lastUpdateTime
+            )
+        }.getOrElse {
+            InstalledPackageSnapshot(
+                versionName = fallbackVersion,
+                versionCode = BuildConfig.VERSION_CODE.toLong(),
+                lastUpdateTime = 0L
+            )
+        }
+    }
+
+    fun installUpdate(
+        context: Context,
+        apkFile: File,
+        release: ReleaseInfo? = null
+    ): Result<Unit> = runCatching {
         require(apkFile.exists() && apkFile.length() > 0L) { "Update APK file not found" }
+        if (release != null) {
+            recordPendingUpdate(context, release.versionName)
+        }
         val authority = "${context.packageName}.fileprovider"
         val contentUri = FileProvider.getUriForFile(context, authority, apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -206,6 +316,14 @@ object AppUpdater {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }
+
+    internal fun resolveEffectiveVersion(packageVersion: String, recordedVersion: String?): String {
+        val cleanPkg = normalizeVersion(packageVersion)
+        val cleanRecorded = recordedVersion?.let(::normalizeVersion)?.takeIf { it.isNotBlank() }
+            ?: return cleanPkg
+        if (cleanPkg.isBlank()) return cleanRecorded
+        return if (isNewerVersion(cleanRecorded, cleanPkg)) cleanRecorded else cleanPkg
     }
 
     internal fun normalizeVersion(raw: String): String {

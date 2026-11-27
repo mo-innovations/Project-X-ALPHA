@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -219,12 +223,33 @@ private enum class UpdateUiPhase {
 @Composable
 private fun AppUpdatesRow() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    var installedVersion by remember { mutableStateOf(AppUpdater.getInstalledVersion(context)) }
     var phase by remember { mutableStateOf(UpdateUiPhase.IDLE) }
-    var statusText by remember { mutableStateOf("v${BuildConfig.VERSION_NAME} • GitHub Releases") }
+    var statusText by remember { mutableStateOf("v$installedVersion • GitHub Releases") }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val latestInstalled = AppUpdater.getInstalledVersion(context)
+                if (latestInstalled != installedVersion) {
+                    installedVersion = latestInstalled
+                    if (phase == UpdateUiPhase.IDLE || phase == UpdateUiPhase.READY_TO_INSTALL) {
+                        phase = UpdateUiPhase.UP_TO_DATE
+                        statusText = "v$latestInstalled is up to date"
+                        downloadedApk = null
+                        availableRelease = null
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = Modifier
@@ -271,7 +296,7 @@ private fun AppUpdatesRow() {
                 Button(
                     onClick = {
                         val file = downloadedApk ?: return@Button
-                        AppUpdater.installUpdate(context, file).onFailure { err ->
+                        AppUpdater.installUpdate(context, file, availableRelease).onFailure { err ->
                             phase = UpdateUiPhase.ERROR
                             statusText = err.message ?: "Installer could not start"
                         }
@@ -291,6 +316,8 @@ private fun AppUpdatesRow() {
                 OutlinedButton(
                     onClick = {
                         if (phase == UpdateUiPhase.CHECKING || phase == UpdateUiPhase.DOWNLOADING) return@OutlinedButton
+                        val currentVersion = AppUpdater.getInstalledVersion(context)
+                        installedVersion = currentVersion
                         phase = UpdateUiPhase.CHECKING
                         statusText = if (BuildConfig.GITHUB_REPO.isNotBlank()) {
                             "Checking ${BuildConfig.GITHUB_REPO}..."
@@ -300,11 +327,11 @@ private fun AppUpdatesRow() {
                         downloadProgress = 0f
                         downloadedApk = null
                         scope.launch {
-                            when (val result = AppUpdater.checkForUpdates(BuildConfig.VERSION_NAME)) {
+                            when (val result = AppUpdater.checkForUpdates(currentVersion)) {
                                 is UpdateCheckResult.UpToDate -> {
                                     phase = UpdateUiPhase.UP_TO_DATE
                                     statusText = result.message?.takeIf { it.isNotBlank() }
-                                        ?: "v${BuildConfig.VERSION_NAME} is up to date"
+                                        ?: "v$currentVersion is up to date"
                                 }
                                 is UpdateCheckResult.UpdateAvailable -> {
                                     availableRelease = result.release
@@ -371,7 +398,7 @@ private fun AppUpdatesRow() {
             )
         } else if (phase == UpdateUiPhase.READY_TO_INSTALL && availableRelease != null) {
             Text(
-                text = "Current: v${BuildConfig.VERSION_NAME} → New: ${availableRelease?.tagName}",
+                text = "Current: v$installedVersion → New: ${availableRelease?.tagName}",
                 color = EmeraldPrimary,
                 fontFamily = JetBrainsMonoFamily,
                 fontSize = 11.sp

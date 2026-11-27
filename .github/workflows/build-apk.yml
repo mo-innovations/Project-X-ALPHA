@@ -29,9 +29,12 @@ jobs:
           yes | "$SDK_MANAGER" --licenses >/dev/null || true
 
       - name: Build Debug APK
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug --no-configuration-cache --stacktrace
 
       - name: Upload Project X Debug APK
         uses: actions/upload-artifact@v7

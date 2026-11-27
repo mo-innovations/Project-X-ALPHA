@@ -16,11 +16,16 @@ android {
     applicationId = "com.aistudio.projectx.k9m4vx"
     minSdk = 29
     targetSdk = 35
-    val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+    val runNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
+      ?: providers.gradleProperty("APP_RUN_NUMBER").orNull?.toIntOrNull()
+      ?: 1
     versionCode = 100 + runNumber
     versionName = "1.0.$runNumber"
 
-    val envGithubRepo = System.getenv("GITHUB_REPOSITORY")?.trim()?.takeIf { it.isNotBlank() }
+    val envGithubRepo = providers.environmentVariable("GITHUB_REPOSITORY")
+      .orNull
+      ?.trim()
+      ?.takeIf { it.isNotBlank() }
     val gitRemoteRepo = if (envGithubRepo == null) {
       runCatching {
         val rawRemote = providers.exec {

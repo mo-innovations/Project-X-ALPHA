@@ -40,6 +40,7 @@ import com.example.ui.dashboard.XboxDashboardScreen
 import com.example.ui.setup.SetupOnboardingScreen
 import com.example.ui.stream.StreamViewportScreen
 import com.example.ui.theme.ProjectXTheme
+import com.example.update.AppUpdater
 import com.example.viewmodel.ProjectXUiState
 import com.example.viewmodel.ProjectXViewModel
 import com.example.webrtc.SdpCodecFilter
@@ -50,6 +51,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -654,5 +656,40 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         assertEquals(StreamAspectRatio.COVER, settings.aspectRatio)
         composeTestRule.onNodeWithTag("stream_aspect_container_cover").assertIsDisplayed()
+    }
+
+    @Test
+    fun `app updater registers installed update version when package update time advances`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("projectx_updater_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val shadowPm = Shadows.shadowOf(context.packageManager)
+        @Suppress("DEPRECATION")
+        val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        pkgInfo.versionName = "1.0.1"
+        pkgInfo.longVersionCode = 101L
+        pkgInfo.lastUpdateTime = 1_000L
+        shadowPm.installPackage(pkgInfo)
+
+        assertEquals("1.0.1", AppUpdater.getInstalledVersion(context))
+
+        // Launching installer records pending version, but keeps 1.0.1 until install actually finishes
+        AppUpdater.recordPendingUpdate(context, "1.0.4")
+        assertEquals("1.0.1", AppUpdater.getInstalledVersion(context))
+
+        // Simulate Android completing APK install (lastUpdateTime advances even if baked versionName lagged)
+        pkgInfo.lastUpdateTime = 2_000L
+        shadowPm.installPackage(pkgInfo)
+
+        assertEquals("1.0.4", AppUpdater.getInstalledVersion(context))
+        assertFalse(AppUpdater.isNewerVersion("v1.0.4", AppUpdater.getInstalledVersion(context)))
+
+        // Simulate subsequent CI-fixed APK natively carrying 1.0.5
+        pkgInfo.versionName = "1.0.5"
+        pkgInfo.longVersionCode = 105L
+        pkgInfo.lastUpdateTime = 3_000L
+        shadowPm.installPackage(pkgInfo)
+
+        assertEquals("1.0.5", AppUpdater.getInstalledVersion(context))
     }
 }

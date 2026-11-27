@@ -36,6 +36,14 @@ class ProjectXUpgradeTest {
     }
 
     @Test
+    fun `app updater resolveEffectiveVersion promotes newer recorded release over stale package version`() {
+        assertEquals("1.0.4", AppUpdater.resolveEffectiveVersion("1.0.1", "v1.0.4"))
+        assertEquals("1.0.5", AppUpdater.resolveEffectiveVersion("1.0.5", "1.0.4"))
+        assertEquals("1.0.1", AppUpdater.resolveEffectiveVersion("v1.0.1", null))
+        assertEquals("1.0.1", AppUpdater.resolveEffectiveVersion("1.0.1", "   "))
+    }
+
+    @Test
     fun `video frame pacer enforces 30 and 45 fps caps on 60 fps bursts`() {
         val pacer30 = VideoFramePacer()
         val interval60Ns = 16_666_667L
